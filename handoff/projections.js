@@ -1,4 +1,4 @@
-import { lanes, phases, services } from '../intake/service.js';
+import { lanes, phases, seats,services } from '../intake/service.js';
 import { guide } from '../intake/decision.js';
 import { authenticate } from './actions.js';
 import { ordered,placement,taskLane } from './queue.js';
@@ -22,22 +22,58 @@ export function customer(state,id,proof) {
 
 export function desk(state,seat) {
   const { active,waiting,who }=taskLane(state,seat);
+  const sent=Object.values(state.calls)
+    .filter(call => call.phase === 'queued' && call.handoffs.at(-1)?.fromSeat === seat
+      && call.handoffs.at(-1)?.acceptedBy === null)
+    .map(call => {
+      const latest=call.handoffs.at(-1);
+      return {
+        id:call.id, category:title(call), target:lanes[latest.toLane], queued:call.queued,
+        reason:call.reason, waited:state.minute-call.queued,
+        notes:latest.notes.map(note => ({ seat:note.seat,minute:note.minute,body:note.body })),
+      };
+    })
+    .sort((a,b) => a.queued-b.queued || state.calls[a.id].serial-state.calls[b.id].serial);
   return {
     revision:state.revision,minute:state.minute,seat,name:who.name,next:waiting[0]?.id ?? null,
     active:active && {
       id:active.id, category:title(active),reason:active.reason,claimed:active.claimed,
       waited:active.claimed-active.queued,messages:active.messages,
+      handoffs:active.handoffs.map(row => ({ ...row, fromLaneName:lanes[row.fromLane], toLaneName:lanes[row.toLane] })),
     },
     waiting:waiting.map(call => ({
       id:call.id,category:title(call),queued:call.queued,priority:call.rank === 0,waited:state.minute-call.queued,
+      transferred:call.handoffs.some(row => row.toLane === call.lane),
     })),
+    sent,
   };
+}
+
+export function handoffOptions(state,seatId) {
+  const who=entry(seats,seatId,'坐席');
+  const active=Object.values(state.calls).filter(call => call.phase === 'active');
+  const targets=Object.entries(lanes)
+    .filter(([id]) => !who.lanes.includes(id))
+    .map(([id,name]) => {
+      const queue=ordered(state,id);
+      return {
+        lane:id,name, depth:queue.length, head:queue[0]?.id ?? null,
+        headCategory:queue[0] ? title(queue[0]) : null,
+        seatBusy:active.some(call => seats[call.seat]?.lanes?.includes(id)),
+      };
+    });
+  return { revision:state.revision,minute:state.minute,seat:seatId,targets };
 }
 
 function stats(calls,now) {
   const queued=calls.filter(row => row.queued !== null);
   const attended=queued.filter(row => row.claimed !== null);
-  const waits=attended.map(row => row.claimed-row.queued).sort((a,b) => a-b);
+  const waits=attended.filter(row => row.firstClaimed !== null && row.firstQueued !== null)
+    .map(row => row.firstClaimed-row.firstQueued).sort((a,b) => a-b);
+  const handoffWaits=calls.flatMap(row => row.handoffs)
+    .filter(row => row.acceptedMinute !== null).map(row => row.acceptedMinute-row.minute).sort((a,b) => a-b);
+  const handoffWaiting=calls.reduce((sum,row) =>
+    sum+row.handoffs.filter(item => item.acceptedBy === null && item.toLane === row.lane && row.phase === 'queued').length,0);
   return {
     total:calls.length,everQueued:queued.length,waiting:calls.filter(row => row.phase === 'queued').length,
     inService:calls.filter(row => row.phase === 'active').length,
@@ -46,6 +82,8 @@ function stats(calls,now) {
     left:calls.filter(row => row.phase === 'left').length,attended:attended.length,
     p90:waits.length ? waits[Math.ceil(waits.length*.9)-1] : null,
     longestOpen:queued.reduce((max,row) => row.phase === 'queued' ? Math.max(max,now-row.queued) : max,0),
+    handoffWaiting, handoffServed:handoffWaits.length,
+    handoffP90:handoffWaits.length ? handoffWaits[Math.ceil(handoffWaits.length*.9)-1] : null,
   };
 }
 export function supervision(state) {
@@ -62,8 +100,19 @@ export function archive(state,id) {
   const call=entry(state.calls,id,'服务');
   const { proof,messages,...document }=call;
   const trail=state.trail.filter(row => row.id === id);
+  const firstWait=call.firstClaimed === null || call.firstQueued === null
+    ? null : call.firstClaimed-call.firstQueued;
   return { ...document, title:title(call), status:phases[call.phase],
-    firstWait:call.claimed === null ? null : call.claimed-call.queued,
+    firstHuman:call.firstClaimed,
+    firstWait,
+    handoffWaits:call.handoffs.map(row => ({
+      seq:row.seq, fromLane:row.fromLane, toLane:row.toLane,
+      fromLaneName:lanes[row.fromLane], toLaneName:lanes[row.toLane],
+      minute:row.minute, fromSeat:row.fromSeat,
+      acceptedBy:row.acceptedBy, acceptedMinute:row.acceptedMinute,
+      wait:row.acceptedMinute === null ? null : row.acceptedMinute-row.minute,
+      notes:row.notes,
+    })),
     closeWait:call.closed === null || call.queued === null ? null : call.closed-call.queued,
     trail, revision:state.revision };
 }

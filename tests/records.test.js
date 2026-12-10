@@ -45,9 +45,9 @@ test('过滤时间窗跨分段时保留段首存量及人工终态的各自计�
   app.step('claim',{ id:payment,seat:'P1',minute:40 });
   const whole=pulse(app.read(),{ from:12,until:40 });
   assert.deepEqual(whole.bins,[
-    { start:0,requests:1,claims:0,left:0,resolved:0,waitingBefore:2,waitingAfter:3 },
-    { start:15,requests:0,claims:1,left:0,resolved:1,waitingBefore:3,waitingAfter:2 },
-    { start:30,requests:0,claims:1,left:1,resolved:0,waitingBefore:2,waitingAfter:0 },
+    { start:0,requests:1,claims:0,left:0,resolved:0,transfers:0,waitingBefore:2,waitingAfter:3 },
+    { start:15,requests:0,claims:1,left:0,resolved:1,transfers:0,waitingBefore:3,waitingAfter:2 },
+    { start:30,requests:0,claims:1,left:1,resolved:0,transfers:0,waitingBefore:2,waitingAfter:0 },
   ]);
   const prior=pulse(app.read(),{ version:firstVersion,from:12,lane:'general' });
   assert.equal(prior.through,20);
@@ -56,12 +56,12 @@ test('过滤时间窗跨分段时保留段首存量及人工终态的各自计�
   assert.equal(prior.bins[1].waitingAfter,1);
   const oneMinute=pulse(app.read(),{ from:30,until:30,lane:'general' });
   assert.deepEqual(oneMinute.bins,[
-    { start:30,requests:0,claims:0,left:1,resolved:0,waitingBefore:1,waitingAfter:0 },
+    { start:30,requests:0,claims:0,left:1,resolved:0,transfers:0,waitingBefore:1,waitingAfter:0 },
   ]);
   const lines=exportPulse(whole).split('\r\n');
   assert.equal(lines[0],'﻿"证据版本","8","现场区间","12—40","队列","全站"');
-  assert.equal(lines[3],'"15","0","1","0","1","3","2"');
-  assert.equal(lines[4],'"30","0","1","1","0","2","0"');
+  assert.equal(lines[3],'"15","0","1","0","1","0","3","2"');
+  assert.equal(lines[4],'"30","0","1","1","0","0","2","0"');
   assert.throws(() => pulse(app.read(),{ lane:'missing' }),{ code:'missing' });
   assert.throws(() => pulse(app.read(),{ from:16,until:9 }),{ code:'number' });
 });

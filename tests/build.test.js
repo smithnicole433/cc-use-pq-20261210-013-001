@@ -13,7 +13,8 @@ test('构建图分离首屏和人工、复盘，单包控制组使用同一代�
   const initial=initialScripts(split);
   assert.equal(initial.length,split.initial.requests);
   assert.ok(initial.some(row => row.modules.includes('customer/visitor.js')));
-  const deferred=['customer/seat.js','customer/report.js','customer/series.js','customer/transcript.js'];
+  const deferred=['customer/seat.js','customer/report.js','customer/series.js','customer/transcript.js',
+    'customer/handoff-panel.js'];
   for (const filename of deferred) {
     assert.ok(split.chunks.some(row => row.modules.includes(filename)));
     assert.ok(single.chunks[0].modules.includes(filename));

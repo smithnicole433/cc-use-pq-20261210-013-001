@@ -5,8 +5,8 @@ const lengths=[['','全站'],['general','综合受理'],['payment','账务与资
 const measures=[['requests','请求入队'],['claims','坐席领取'],['left','主动离队'],['resolved','人工办结']];
 
 function rows(data) {
-  return table('时段接待流水',['段首分钟','入队','领取','离队','办结','段首等待','段尾等待'],
-    data.bins.map(r => [r.start,r.requests,r.claims,r.left,r.resolved,r.waitingBefore,r.waitingAfter]));
+  return table('时段接待流水',['段首分钟','入队','领取','离队','办结','改派入队','段首等待','段尾等待'],
+    data.bins.map(r => [r.start,r.requests,r.claims,r.left,r.resolved,r.transfers,r.waitingBefore,r.waitingAfter]));
 }
 export async function pulseView(target,version,through,signal) {
   const area=make('div');

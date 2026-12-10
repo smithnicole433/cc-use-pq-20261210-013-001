@@ -6,6 +6,7 @@ function numbers(data) {
     ['全部咨询','total'],['直接或后续入队','everQueued'],['当前等候','waiting'],
     ['正在受理','inService'],['自助办结','selfClosed'],['离开队列','left'],
     ['已人工领取','attended'],['首次等待 P90（分钟）','p90'],['最长仍等待（分钟）','longestOpen'],
+    ['改派等候中','handoffWaiting'],['改派已接下','handoffServed'],['改派等待 P90（分钟）','handoffP90'],
   ];
   return stats(manifest.map(([label,id]) => [label,data.summary[id]]));
 }
@@ -66,6 +67,13 @@ async function detail(main,signal) {
   if (signal.aborted) return;
   const journal=table('服务办理事件',['版次','发生时点','动作','岗位'],
     evidence.trail.map(row => [row.seq,minute(row.minute),row.label,row.seat]));
+  const handoffRows=evidence.handoffWaits.map(row => [row.seq,row.fromLaneName+' → '+row.toLaneName,
+    minute(row.minute),row.fromSeat,row.acceptedBy ? minute(row.acceptedMinute) : '等待接下',
+    row.wait === null ? '—' : row.wait+' 分钟',
+    row.notes.length ? row.notes.map(note => '['+minute(note.minute)+' '+note.seat+'] '+note.body).join('；') : '—']);
+  const handoff=handoffRows.length
+    ? panel(make('h2',{},'跨队列改派记录'),table('改派与等候',['次序','队列','改派时点','原坐席','接下时点','改派等候','处理说明'],handoffRows))
+    : null;
   const show=button('查阅咨询上下文');
   const transcripts=make('div');
   show.addEventListener('click',async () => {
@@ -80,10 +88,10 @@ async function detail(main,signal) {
     } finally { show.disabled=false; }
   });
   main.replaceChildren(make('h1',{},evidence.id+' · 受理凭据'),panel(make('p',{},evidence.title+' · '+evidence.status),
-    stats([['开始',minute(evidence.created)],['入队',minute(evidence.queued)],['首次人工',minute(evidence.claimed)],
+    stats([['开始',minute(evidence.created)],['首次入队',minute(evidence.firstQueued)],['首次人工',minute(evidence.firstHuman)],
       ['首次等待',evidence.firstWait],['办结',minute(evidence.closed)]]),
     evidence.reason && make('p',{},evidence.reason),evidence.result && make('p',{},evidence.result)),
-    panel(journal),panel(show,transcripts),link('返回班次复盘','/report'));
+    handoff,panel(journal),panel(show,transcripts),link('返回班次复盘','/report'));
 }
 export async function show(main,path,signal) {
   if (path === '/evidence') await detail(main,signal);

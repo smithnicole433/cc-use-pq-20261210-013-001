@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { classify, guide, neededAfter } from '../intake/decision.js';
-import { events,services } from '../intake/service.js';
+import { events,lanes,services } from '../intake/service.js';
 import { entry,integer,requestId,requireWhen,text } from './rules.js';
 import { selectable } from './queue.js';
 
@@ -23,6 +23,7 @@ function route(call,minute,reason) {
   call.queued=minute;
   call.phase='queued';
   call.reason=reason;
+  call.firstQueued ??= minute;
 }
 function expect(call,phase) {
   requireWhen(call.phase === phase,'phase','这笔服务已经推进，请刷新',409,{ current:call.phase });
@@ -36,8 +37,8 @@ function start(state,raw) {
   const id='R'+String(serial).padStart(5,'0');
   const choice=classify(raw.category,raw.need);
   const call={ id,serial,proof:digest(raw.proof),category:raw.category,lane:choice.lane,rank:choice.rank,
-    phase:'self',created:raw.minute,queued:null,claimed:null,closed:null,seat:null,reason:null,
-    attempts:0, messages:[],result:null };
+    phase:'self',created:raw.minute,queued:null,firstQueued:null,claimed:null,firstClaimed:null,
+    closed:null,seat:null,reason:null, attempts:0, messages:[],result:null,handoffs:[] };
   recordMessage(call,'visitor',raw.minute,text(raw.summary,'咨询说明'));
   if (choice.queue) route(call,raw.minute,choice.reason);
   else {
@@ -91,6 +92,8 @@ function claim(state,raw) {
   call.phase='active';
   call.seat=raw.seat;
   call.claimed=raw.minute;
+  call.firstClaimed ??= raw.minute;
+  acceptHandoff(call,raw.seat,raw.minute);
   return call;
 }
 
@@ -114,7 +117,45 @@ function resolve(state,raw) {
   return call;
 }
 
-const work={ start,retry,request,closeSelf,abandon,claim,reply,resolve };
+function optionalNote(raw) {
+  if (raw.summary === undefined || raw.summary === null || String(raw.summary).trim() === '') return null;
+  return text(raw.summary,'改派说明');
+}
+function handoff(state,raw) {
+  const call=byAgent(state,raw);
+  entry(lanes,raw.target,'改派队列');
+  requireWhen(raw.target !== call.lane,'target','改派需要选择另一接待队列',422);
+  const note=optionalNote(raw);
+  call.handoffs.push({
+    seq:call.handoffs.length+1, fromLane:call.lane, toLane:raw.target, minute:raw.minute,
+    fromSeat:raw.seat, acceptedBy:null, acceptedMinute:null, notes:note ? [{ seat:raw.seat,minute:raw.minute,body:note }] : [],
+  });
+  call.lane=raw.target;
+  call.seat=null;
+  call.claimed=null;
+  call.phase='queued';
+  call.queued=raw.minute;
+  call.reason='跨队列改派：由'+raw.seat+' 转交'+lanes[raw.target];
+  return call;
+}
+function handoffNote(state,raw) {
+  const call=entry(state.calls,raw.id,'接待项');
+  expect(call,'queued');
+  const latest=call.handoffs.at(-1);
+  requireWhen(latest && latest.toLane === call.lane && latest.acceptedBy === null,'handoff','该服务不在改派等候中',409);
+  requireWhen(raw.seat === latest.fromSeat,'seat','改派说明只能由原坐席补充',403);
+  latest.notes.push({ seat:raw.seat,minute:raw.minute,body:text(raw.summary,'改派说明') });
+  return call;
+}
+function acceptHandoff(call,seat,minute) {
+  const latest=call.handoffs.at(-1);
+  if (latest && latest.toLane === call.lane && latest.acceptedBy === null) {
+    latest.acceptedBy=seat;
+    latest.acceptedMinute=minute;
+  }
+}
+
+const work={ start,retry,request,closeSelf,abandon,claim,reply,resolve,handoff,handoffNote };
 export function execute(before,raw) {
   requireWhen(raw.revision === before.revision,'stale','办理状态有更新，请读取最新结果',409,{ revision:before.revision });
   integer(raw.minute,'现场分钟',before.minute,1440);
@@ -123,7 +164,8 @@ export function execute(before,raw) {
   const call=command(state,raw);
   state.minute=raw.minute;
   const seq=++state.revision;
+  const actingSeat=['handoff','handoffNote'].includes(raw.action) ? raw.seat : call.seat;
   state.trail.push({ seq,id:call.id,minute:state.minute,action:raw.action,label:events[raw.action],
-    lane:call.lane,phase:call.phase,seat:call.seat });
+    lane:call.lane,phase:call.phase,seat:actingSeat });
   return { state, receipt:{ revision:seq,id:call.id,phase:call.phase,minute:raw.minute } };
 }

@@ -117,6 +117,38 @@ test('HTTP 竞争同一版次只有一个胜者，错过回执可读取同一个
   assert.equal(events.items.length,2);
 });
 
+test('跨队列改派走同一提交编号的幂等回执，重放得到原确认且不重复入队',async t => {
+  const { send }=await open(t);
+  const created=await inspect(await send('/api/work',post({ ...visitor,category:'complaint' })),201);
+  const id=created.id;
+  const claim=await inspect(await send('/api/work',post(
+    { action:'claim',id,seat:'G1',minute:2,revision:1 },'op-claim-0001')),201);
+  const handoffBody={ action:'handoff',id,seat:'G1',target:'payment',minute:3,revision:claim.revision,
+    summary:'住户主张多扣月费，请账务核对' };
+  const first=await inspect(await send('/api/work',post(handoffBody,'op-handoff-001')),201);
+  assert.equal(first.phase,'queued');
+  assert.equal(first.id,id);
+  // 同一操作编号、同一正文重放：拿到原确认，不产生新版本
+  const replay=await inspect(await send('/api/work',post(handoffBody,'op-handoff-001')),200);
+  assert.deepEqual(replay,first);
+  const state=await inspect(await send('/api/supervision'),200);
+  const payment=state.boards.find(row => row.id === 'payment');
+  assert.deepEqual(payment.queued,[id]);
+  // 原坐席可继续补说明，且同样支持幂等重放
+  const noteBody={ action:'handoffNote',id,seat:'G1',minute:4,revision:first.revision,
+    summary:'账单编号已抄录' };
+  const note=await inspect(await send('/api/work',post(noteBody,'op-note-00001')),201);
+  assert.equal(note.revision,first.revision+1);
+  assert.deepEqual(await inspect(await send('/api/work',post(noteBody,'op-note-00001')),200),note);
+  // 改派候选只向本技能之外的队列开放
+  const options=await inspect(await send('/api/handoff-options?id=G1'),200);
+  assert.deepEqual(options.targets.map(row => row.lane),['payment']);
+  await inspect(await send('/api/handoff-options?id=P2'),404,'missing');
+  const docket=await inspect(await send('/api/archive?id='+id),200);
+  assert.equal(docket.firstHuman,2);
+  assert.equal(docket.handoffWaits[0].notes.length,2);
+});
+
 test('站点缓存指令使页面重新发现版本化脚本，CSV 与原据共用同一冻结版次',async t => {
   const { send,folder }=await open(t);
   await mkdir(join(folder,'js'));
@@ -144,5 +176,6 @@ test('站点缓存指令使页面重新发现版本化脚本，CSV 与原据共�
   assert.ok(csv.headers.get('content-disposition').includes('shift-review.csv'));
   const records=(await csv.text()).split('\r\n');
   assert.equal(records[0],'"证据版本","1","现场区间","0—0","队列","全站"');
-  assert.equal(records[2],'"0","1","0","0","0","0","1"');
+  assert.equal(records[1],'"时间段起点（分钟）","新入队","领取","离队","人工办结","改派入队","段首等待","段尾等待"');
+  assert.equal(records[2],'"0","1","0","0","0","0","0","1"');
 });

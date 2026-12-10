@@ -14,8 +14,9 @@ function waitingAt(state,version) {
   for (const event of state.trail) {
     if (event.seq > version) break;
     minute=event.minute;
-    if (event.phase === 'queued') {
-      pending.set(event.id,{ id:event.id,lane:event.lane,arrived:event.minute, sequence:event.seq });
+    if (event.phase === 'queued' && event.action !== 'handoffNote') {
+      pending.set(event.id,{ id:event.id,lane:event.lane,arrived:event.minute, sequence:event.seq,
+        transferred:event.action === 'handoff' });
     }
     if (event.action === 'claim' || event.action === 'abandon') pending.delete(event.id);
   }
@@ -44,7 +45,8 @@ export function waitMarks(state,options={}) {
     version,minute,bands:cohorts(queue),
     lanes:Object.entries(lanes).map(([id, name]) => {
       const subset=queue.filter(row => row.lane === id);
-      return { id,name,count:subset.length,oldest:subset[0]?.waited ?? null };
+      const transferred=subset.filter(row => row.transferred).length;
+      return { id,name,count:subset.length,transferred,oldest:subset[0]?.waited ?? null };
     }),
     queue,
   };

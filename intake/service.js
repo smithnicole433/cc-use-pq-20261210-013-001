@@ -24,6 +24,7 @@ export const phases = {
 export const events = {
   start:'开始咨询', retry:'补充自助', request:'转人工', closeSelf:'自助办结',
   abandon:'离开队列', claim:'人工接待', reply:'坐席记录', resolve:'人工办结',
+  handoff:'跨队列改派', handoffNote:'改派说明',
 };
 
 export function menu() {

@@ -2,13 +2,13 @@ import { link,make,minute,select,field,stateText,table } from './ui.js';
 import { get,qs } from './http-client.js';
 
 function waitingRows(items) {
-  return table('所选时点未领取服务',['服务号','类别','等候','入队','级别'],
+  return table('所选时点未领取服务',['服务号','类别','等候','入队','级别','来源'],
     items.map(row => [link(row.id,'/evidence?'+qs({ id:row.id })),row.category,row.waited+' 分钟',
-      minute(row.arrived),row.priority ? '优先':'普通']));
+      minute(row.arrived),row.priority ? '优先':'普通',row.transferred ? '跨队列改派' : '正常等候']));
 }
 function summary(view) {
-  const byLane=table('等候队列汇总',['方向','当前等待','最长等候'],view.lanes.map(row =>
-    [row.name,row.count,row.oldest == null ? '无' : row.oldest+' 分钟']));
+  const byLane=table('等候队列汇总',['方向','当前等待','其中改派','最长等候'],view.lanes.map(row =>
+    [row.name,row.count,row.transferred,row.oldest == null ? '无' : row.oldest+' 分钟']));
   const bands=table('等候区间',['区间','等待服务数'],view.bands.map(row => [row.name,row.count]));
   return make('div',{ class:'fields' },byLane,bands);
 }
